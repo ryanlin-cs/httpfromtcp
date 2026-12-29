@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"slices"
 	"strings"
 )
 
@@ -21,47 +22,49 @@ type RequestLine struct {
 }
 
 func RequestFromReader(reader io.Reader) (*Request, error) {
-	var request Request
-
-	rawBytes, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, err
-	}
-	rawRequestLine, _, _ := strings.Cut(string(rawBytes), "\r\n")
-	request.RequestLine, err = parseRequestLine(rawRequestLine)
+	rawReq, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, err
 	}
 
-	return &request, nil
+	rawReqLine, _, _ := strings.Cut(string(rawReq), "\r\n")
+	reqLine, err := parseRequestLine(rawReqLine)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Request{
+		RequestLine: reqLine}, nil
 }
 
 // Returns zero value if err != nil
 func parseRequestLine(s string) (RequestLine, error) {
-	// Check http version is 1.1
-
-	var line RequestLine
 	parts := strings.Split(s, " ")
 	if len(parts) != 3 {
 		return RequestLine{}, errors.New(fmt.Sprint("expected 3 parts in request line, but got ", len(parts)))
 	}
 
-	line.Method = parts[0]
-	if line.Method != "GET" {
-		return RequestLine{}, errors.New(fmt.Sprint("expected GET method in request line, but got ", line.Method))
+	method := parts[0]
+	supportedMethods := []string{"GET", "POST", "PUT", "DELETE"}
+	if !slices.Contains(supportedMethods, method) {
+		return RequestLine{}, errors.New(fmt.Sprint("Unsupported method in request line:", method))
 	}
 
-	line.RequestTarget = parts[1]
+	target := parts[1]
 
 	fullVersion := parts[2]
 	if fullVersion != "HTTP/1.1" {
-		return RequestLine{}, fmt.Errorf("expected version HTTP/1.1 in request line, but got '%s'", line.HttpVersion)
+		return RequestLine{}, fmt.Errorf("expected version HTTP/1.1 in request line, but got '%s'", fullVersion)
 	}
 	// Invariant: fullVersion == HTTP/1.1
-	line.HttpVersion = strings.Split(fullVersion, "/")[1]
-	if line.HttpVersion != "1.1" {
-		log.Fatalf("internal parsing error: HttpVersion is not 1.1: '%s'", line.HttpVersion)
+	httpVersion := strings.Split(fullVersion, "/")[1]
+	if httpVersion != "1.1" {
+		log.Fatalf("internal parsing error: HttpVersion is not 1.1: '%s'", httpVersion)
 	}
 
-	return line, nil
+	return RequestLine{
+		Method:        method,
+		RequestTarget: target,
+		HttpVersion:   httpVersion,
+	}, nil
 }
